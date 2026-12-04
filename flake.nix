@@ -38,6 +38,47 @@
 
       checks = eachSystem (
         pkgs:
+        let
+          lib = pkgs.lib;
+
+          ublock = (self.lib.mkExtensions {
+            inherit pkgs lib;
+            settings.ublock-origin.userFilters = {
+              sites = {
+                "example.com" = [
+                  "##.ad"
+                  "#@#.ad"
+                ];
+                "example.org" = [ "###banner:style(display: none !important)" ];
+                "empty.example" = [ ];
+              };
+              raw = ''
+                ! hand written
+                ||tracker.example^$script
+              '';
+            };
+          }).ublock-origin;
+
+          expectedFilters = pkgs.writeText "expected-user-filters" ''
+            ! Managed by Nix: edits in this pane are overwritten on next start
+
+            !! userFilters.sites
+
+            example.com##.ad
+            example.com#@#.ad
+
+            example.org###banner:style(display: none !important)
+
+            !! userFilters.raw
+
+            ! hand written
+            ||tracker.example^$script
+          '';
+
+          actualFilters = pkgs.writeText "actual-user-filters" (
+            lib.concatStringsSep "\n" ublock.filters + "\n"
+          );
+        in
         nixpkgs.lib.mapAttrs'
           (
             name: extension:
@@ -54,6 +95,12 @@
               lib = pkgs.lib;
             }
           )
+        // {
+          ublock-user-filters = pkgs.runCommand "check-ublock-user-filters" { } ''
+            ${pkgs.diffutils}/bin/diff -u ${expectedFilters} ${actualFilters}
+            touch $out
+          '';
+        }
       );
     };
 }

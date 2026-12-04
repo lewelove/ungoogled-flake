@@ -6,18 +6,72 @@
 let
   version = "1.75.0";
 
-  filterText =
-    raw:
-    if builtins.isPath raw then builtins.readFile raw else raw;
+  banner = "! Managed by Nix: edits in this pane are overwritten on next start";
 
-  normalizeFilters =
-    raw:
-    if builtins.isList raw then
-      raw
+  userFilters = settings.userFilters or { };
+
+  userFiltersOk = builtins.isAttrs userFilters;
+
+  sites = if userFiltersOk then userFilters.sites or { } else { };
+
+  raw = if userFiltersOk then userFilters.raw or null else null;
+
+  trimTrailingEmpty =
+    lines:
+    if lines == [ ] then
+      [ ]
+    else if lib.last lines == "" then
+      trimTrailingEmpty (lib.init lines)
     else
-      lib.filter (line: line != "") (lib.splitString "\n" (filterText raw));
+      lines;
 
-  userFilters = normalizeFilters (settings.userFilters or "");
+  rawTypeOk = raw == null || builtins.isPath raw || builtins.isString raw;
+
+  rawLines =
+    if rawTypeOk && raw != null then
+      trimTrailingEmpty (lib.splitString "\n" (if builtins.isPath raw then builtins.readFile raw else raw))
+    else
+      [ ];
+
+  groups = lib.filter (group: group != [ ]) (
+    lib.mapAttrsToList (site: rules: map (rule: site + rule) rules) sites
+  );
+
+  section =
+    header: lines:
+    lib.optionals (lines != [ ]) ([ header "" ] ++ lines);
+
+  sections = [
+    (section "!! userFilters.sites" (lib.concatLists (lib.intersperse [ "" ] groups)))
+    (section "!! userFilters.raw" rawLines)
+  ];
+
+  filterLines =
+    [ banner ]
+    ++ lib.optionals (sections != [ ]) ([ "" ] ++ lib.concatLists (lib.intersperse [ "" ] sections));
+
+  badRule = rule: !(builtins.isString rule) || !(lib.hasPrefix "#" rule) || lib.hasInfix "\n" rule;
+
+  badKey = key: builtins.match "[^[:space:]]+" key == null;
+
+  problems =
+    lib.optionals (!userFiltersOk) [
+      "userFilters must be an attrset with sites or raw; a string or a list of lines is no longer accepted"
+    ]
+    ++ lib.optionals (!rawTypeOk) [
+      "userFilters.raw must be a string or a path: ${builtins.toJSON raw}"
+    ]
+    ++ map (key: "site name must not be empty and must not contain spaces: ${builtins.toJSON key}") (
+      lib.filter badKey (lib.attrNames sites)
+    )
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        site: rules:
+        map (rule: "site ${site}: rule must start with \"#\" and must fit on one line: ${builtins.toJSON rule}") (
+          lib.filter badRule rules
+        )
+      ) sites
+    );
 
   adminSettingsPolicy = lib.optionalAttrs (settings ? adminSettings) {
     adminSettings = builtins.toJSON settings.adminSettings;
@@ -28,7 +82,7 @@ let
       inherit (settings) filterLists;
     }
     // lib.optionalAttrs (settings ? userFilters) {
-      filters = userFilters;
+      filters = filterLines;
     };
 
   managedSettings = adminSettingsPolicy // lib.optionalAttrs (toOverwrite != { }) {
@@ -78,9 +132,12 @@ let
       ) 32
     );
 
-  policy = {
-    "3rdparty".extensions.${chromiumExtensionId} = managedSettings;
-  };
+  policy =
+    if problems != [ ] then
+      throw "ublock-origin: invalid userFilters:\n  - ${lib.concatStringsSep "\n  - " problems}"
+    else {
+      "3rdparty".extensions.${chromiumExtensionId} = managedSettings;
+    };
 in
 {
   name = "ublock-origin";
@@ -88,5 +145,6 @@ in
 
   extension = chromiumExtension;
   id = chromiumExtensionId;
+  filters = if settings ? userFilters then filterLines else null;
   inherit policy;
 }

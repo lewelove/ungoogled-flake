@@ -38,6 +38,12 @@ let
         default = null;
         description = "Managed policy document for this extension";
       };
+
+      filters = lib.mkOption {
+        type = lib.types.nullOr (lib.types.listOf lib.types.str);
+        default = null;
+        description = "Filter lines this extension manages, one per line";
+      };
     };
   };
 
