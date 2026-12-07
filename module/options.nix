@@ -60,7 +60,10 @@ let
       cfg.disableFeatures != [ ]
     ) "--disable-features=${lib.concatStringsSep "," cfg.disableFeatures}";
 
-  extensionPath = extension: if lib.isAttrs extension then extension.extension else extension;
+  # A derivation is an attrset, so isAttrs alone cannot tell the two shapes
+  # apart; it would send a bare package looking for `.extension`.
+  extensionPath =
+    extension: if lib.isAttrs extension && !lib.isDerivation extension then extension.extension else extension;
 
   instanceArgs =
     instance:

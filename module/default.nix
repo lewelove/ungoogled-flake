@@ -7,11 +7,16 @@
 let
   cfg = config.chromium;
 
+  # A derivation is an attrset, so isAttrs alone cannot tell the two shapes
+  # apart; it would send a bare package looking for `.policy`.
   declaredPolicy =
     extension:
-    lib.optionalAttrs (lib.isAttrs extension && extension.policy != null) {
-      ${extension.name} = extension.policy;
-    };
+    lib.optionalAttrs (
+      lib.isAttrs extension && !lib.isDerivation extension && extension.policy != null
+    )
+      {
+        ${extension.name} = extension.policy;
+      };
 
   instanceExtensionPolicies = lib.concatMap (instance: map declaredPolicy instance.extensions) (
     lib.attrValues cfg.instances
