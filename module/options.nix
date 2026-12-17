@@ -38,13 +38,11 @@ let
         default = null;
         description = "Managed policy document for this extension";
       };
-
-      filters = lib.mkOption {
-        type = lib.types.nullOr (lib.types.listOf lib.types.str);
-        default = null;
-        description = "Filter lines this extension manages, one per line";
-      };
     };
+
+    # Records built by other modules, such as a shared uBlock Origin module,
+    # carry extra fields. Keep them so one record fits both browser flakes.
+    freeformType = lib.types.attrsOf lib.types.anything;
   };
 
   binaryName = name: if name == cfg.defaultInstance then "chromium" else "chromium-${name}";
